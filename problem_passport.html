@@ -1,0 +1,1631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Problem Passport — Explain Once. Resolve Faster.</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        primary: { 50:'#f0f9ff',100:'#e0f2fe',500:'#0f6cbf',600:'#0b5aa3',700:'#0b4a8a',900:'#062b52' },
+        secondary: '#7c3aed',
+        accent: '#06b6d4',
+      }
+    }
+  }
+}
+</script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  .passport-card { background: linear-gradient(135deg, #0b4a8a 0%, #062b52 100%); }
+  .passport-watermark {
+    position: absolute; inset: 0; opacity: 0.06;
+    background-image: repeating-linear-gradient(45deg, #fff 0, #fff 2px, transparent 2px, transparent 12px);
+    pointer-events: none;
+  }
+  .print-only { display: none; }
+  @media print {
+    .no-print { display: none !important; }
+    .print-only { display: block !important; }
+    body { background: white !important; }
+  }
+  .fade-in { animation: fadeIn 0.3s ease-in; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  .status-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+</style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+<div id="app"></div>
+
+<script>
+// =========================================================================
+// PROBLEM PASSPORT — PROTOTYPE
+// Single-file demo. Data stored in browser localStorage.
+// AI features use keyword rules ("Prototype AI Mode"), not real ML.
+// =========================================================================
+
+// ---------- Utilities ----------
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+function esc(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtDate(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
+}
+function fmtDateTime(iso) {
+  const d = new Date(iso);
+  return d.toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
+}
+function timeAgo(iso) {
+  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return Math.floor(diff/60) + ' min ago';
+  if (diff < 86400) return Math.floor(diff/3600) + ' h ago';
+  return Math.floor(diff/86400) + ' d ago';
+}
+
+// ---------- Database Layer (localStorage) ----------
+const DB = {
+  get(key, fallback = null) {
+    try { const v = localStorage.getItem('pp_' + key); return v ? JSON.parse(v) : fallback; }
+    catch { return fallback; }
+  },
+  set(key, val) { localStorage.setItem('pp_' + key, JSON.stringify(val)); },
+  reset() { Object.keys(localStorage).filter(k=>k.startsWith('pp_')).forEach(k=>localStorage.removeItem(k)); }
+};
+
+// ---------- Seed Data ----------
+function seedIfEmpty() {
+  if (DB.get('users')) return;
+  
+  const departments = [
+    { id:1, name:'Computer Science' }, { id:2, name:'Examination Cell' },
+    { id:3, name:'Accounts' }, { id:4, name:'Administration' },
+    { id:5, name:'IT Support' }, { id:6, name:'Library' },
+    { id:7, name:'Hostel' }, { id:8, name:'Transport' },
+    { id:9, name:'Scholarship' }, { id:10, name:'Placement' },
+    { id:11, name:'Maintenance' }, { id:12, name:'Student Affairs' },
+  ];
+  
+  const categories = [
+    { id:1, name:'Academic', subs:['Attendance','Marks','Course Registration'] },
+    { id:2, name:'Examination', subs:['Exam Schedule','Result Discrepancy','Admit Card'] },
+    { id:3, name:'Fees', subs:['Payment Failure','Incorrect Bill','Refund Issue'] },
+    { id:4, name:'Scholarship', subs:['Application','Disbursement','Eligibility'] },
+    { id:5, name:'IT / Wi-Fi', subs:['Wi-Fi Unavailable','Slow Internet','Login Problem','Network Outage'] },
+    { id:6, name:'Hostel', subs:['Room Issue','Water Supply','Electricity','Mess'] },
+    { id:7, name:'Transport', subs:['Bus Delay','Route Change','Bus Pass'] },
+    { id:8, name:'Library', subs:['Book Issue','Library Account','Fine'] },
+    { id:9, name:'Laboratory', subs:['Equipment','Software'] },
+    { id:10, name:'Maintenance', subs:['Building','Plumbing','Electrical'] },
+    { id:11, name:'Electricity', subs:['Power Outage','Fuse'] },
+    { id:12, name:'Water', subs:['No Water','Water Quality'] },
+    { id:13, name:'Placement', subs:['Registration','Company Visit','Offer Letter'] },
+    { id:14, name:'Administration', subs:['Document','Verification'] },
+    { id:15, name:'Other', subs:['General'] },
+  ];
+  
+  const users = [
+    { id:1, name:'Arun Kumar', email:'student@demo.com', password:'student123', role:'student', studentId:'S2024001', phone:'9876543210' },
+    { id:2, name:'Priya Sharma', email:'staff@demo.com', password:'staff123', role:'staff', departmentId:5, phone:'9876543211' },
+    { id:3, name:'Admin User', email:'admin@demo.com', password:'admin123', role:'admin', phone:'9876543212' },
+    { id:4, name:'Meera Rajan', email:'meera@demo.com', password:'student123', role:'student', studentId:'S2024002', phone:'9876543213' },
+    { id:5, name:'Suresh Babu', email:'suresh@demo.com', password:'student123', role:'student', studentId:'S2024003', phone:'9876543214' },
+    { id:6, name:'Deepa Nair', email:'deepa@demo.com', password:'staff123', role:'staff', departmentId:3, phone:'9876543215' },
+    { id:7, name:'Rahul Verma', email:'rahul@demo.com', password:'staff123', role:'staff', departmentId:1, phone:'9876543216' },
+  ];
+  
+  // Sample passports
+  const now = Date.now();
+  const HOUR = 3600000, DAY = 86400000;
+  const passports = [
+    {
+      id: 10234, problemId: 'PP-10234', userId: 1, title: 'Wi-Fi unavailable in Block B',
+      originalDescription: "My Wi-Fi hasn't been working for three days in Block B. I contacted IT yesterday but it is still not fixed.",
+      summary: 'Wi-Fi unavailable in Block B for three days despite a previous IT support request.',
+      category: 'IT / Wi-Fi', subcategory: 'Wi-Fi Unavailable', priority: 'HIGH',
+      location: 'Block B', duration: '3 days', departmentId: 5, assignedStaffId: 2,
+      status: 'IN_PROGRESS', createdAt: new Date(now - 3*DAY).toISOString(),
+      reportedAt: new Date(now - 3*DAY).toISOString(),
+      aiConfidence: 92,
+      timeline: [
+        { time: new Date(now - 3*DAY).toISOString(), event: 'Problem Submitted', by: 'Arun Kumar' },
+        { time: new Date(now - 3*DAY + 60000).toISOString(), event: 'AI Analysis Completed', by: 'System (Prototype AI)' },
+        { time: new Date(now - 3*DAY + 120000).toISOString(), event: 'Assigned to IT Support', by: 'System' },
+        { time: new Date(now - 2*DAY).toISOString(), event: 'Staff Investigation Started', by: 'Priya Sharma' },
+      ],
+      remarks: [
+        { id:1, userId:2, userName:'Priya Sharma', text:'Checking the access point in Block B. Will update shortly.', createdAt: new Date(now - 2*DAY).toISOString() }
+      ],
+      escalations: [],
+      resolution: null,
+    },
+    {
+      id: 10235, problemId: 'PP-10235', userId: 4, title: 'Scholarship disbursement delayed',
+      originalDescription: "My scholarship amount hasn't been credited even after approval two weeks ago. I have submitted all documents.",
+      summary: 'Scholarship disbursement delayed for two weeks after approval despite submitted documents.',
+      category: 'Scholarship', subcategory: 'Disbursement', priority: 'HIGH',
+      location: 'Not specified', duration: '2 weeks', departmentId: 9, assignedStaffId: null,
+      status: 'ASSIGNED', createdAt: new Date(now - 10*DAY).toISOString(),
+      reportedAt: new Date(now - 10*DAY).toISOString(),
+      aiConfidence: 88,
+      timeline: [
+        { time: new Date(now - 10*DAY).toISOString(), event: 'Problem Submitted', by: 'Meera Rajan' },
+        { time: new Date(now - 10*DAY + 60000).toISOString(), event: 'AI Analysis Completed', by: 'System (Prototype AI)' },
+        { time: new Date(now - 10*DAY + 120000).toISOString(), event: 'Assigned to Scholarship', by: 'System' },
+      ],
+      remarks: [],
+      escalations: [],
+      resolution: null,
+    },
+    {
+      id: 10236, problemId: 'PP-10236', userId: 5, title: 'Incorrect fee payment reflected',
+      originalDescription: "I paid 25000 rupees for semester fees but the portal shows only 5000. Please check and correct.",
+      summary: 'Fee payment of ₹25,000 recorded as ₹5,000 on the student portal.',
+      category: 'Fees', subcategory: 'Incorrect Bill', priority: 'CRITICAL',
+      location: 'Not specified', duration: 'Not specified', departmentId: 3, assignedStaffId: 6,
+      status: 'RESOLVED', createdAt: new Date(now - 20*DAY).toISOString(),
+      reportedAt: new Date(now - 20*DAY).toISOString(),
+      resolvedAt: new Date(now - 15*DAY).toISOString(),
+      aiConfidence: 95,
+      timeline: [
+        { time: new Date(now - 20*DAY).toISOString(), event: 'Problem Submitted', by: 'Suresh Babu' },
+        { time: new Date(now - 20*DAY + 60000).toISOString(), event: 'AI Analysis Completed', by: 'System (Prototype AI)' },
+        { time: new Date(now - 20*DAY + 120000).toISOString(), event: 'Assigned to Accounts', by: 'System' },
+        { time: new Date(now - 18*DAY).toISOString(), event: 'Investigation Started', by: 'Deepa Nair' },
+        { time: new Date(now - 15*DAY).toISOString(), event: 'Status changed to RESOLVED', by: 'Deepa Nair' },
+      ],
+      remarks: [
+        { id:1, userId:6, userName:'Deepa Nair', text:'Payment gateway discrepancy identified. Corrected manually and reconciled.', createdAt: new Date(now - 16*DAY).toISOString() }
+      ],
+      escalations: [],
+      resolution: { description: 'Payment entry corrected. Student notified. ₹25,000 reflected correctly.', resolvedBy: 6, resolvedAt: new Date(now - 15*DAY).toISOString() },
+    },
+    {
+      id: 10237, problemId: 'PP-10237', userId: 1, title: 'Hostel water problem',
+      originalDescription: "No water supply in hostel block C since this morning. Bathrooms are unusable.",
+      summary: 'No water supply in hostel block C since this morning.',
+      category: 'Hostel', subcategory: 'Water Supply', priority: 'HIGH',
+      location: 'Block C', duration: 'Since this morning', departmentId: 7, assignedStaffId: null,
+      status: 'SUBMITTED', createdAt: new Date(now - 4*HOUR).toISOString(),
+      reportedAt: new Date(now - 4*HOUR).toISOString(),
+      aiConfidence: 90,
+      timeline: [
+        { time: new Date(now - 4*HOUR).toISOString(), event: 'Problem Submitted', by: 'Arun Kumar' },
+        { time: new Date(now - 4*HOUR + 60000).toISOString(), event: 'AI Analysis Completed', by: 'System (Prototype AI)' },
+      ],
+      remarks: [],
+      escalations: [],
+      resolution: null,
+    },
+    {
+      id: 10238, problemId: 'PP-10238', userId: 4, title: 'Library account blocked',
+      originalDescription: "My library account is showing blocked even though I returned all books last week.",
+      summary: 'Library account blocked despite all books returned last week.',
+      category: 'Library', subcategory: 'Library Account', priority: 'MEDIUM',
+      location: 'Not specified', duration: '1 week', departmentId: 6, assignedStaffId: null,
+      status: 'WAITING_FOR_INFORMATION', createdAt: new Date(now - 7*DAY).toISOString(),
+      reportedAt: new Date(now - 7*DAY).toISOString(),
+      aiConfidence: 85,
+      timeline: [
+        { time: new Date(now - 7*DAY).toISOString(), event: 'Problem Submitted', by: 'Meera Rajan' },
+        { time: new Date(now - 7*DAY + 60000).toISOString(), event: 'AI Analysis Completed', by: 'System (Prototype AI)' },
+        { time: new Date(now - 6*DAY).toISOString(), event: 'Status changed to WAITING_FOR_INFORMATION', by: 'Staff' },
+      ],
+      remarks: [
+        { id:1, userId:2, userName:'Staff', text:'Please share your library card number to verify.', createdAt: new Date(now - 6*DAY).toISOString() }
+      ],
+      escalations: [],
+      resolution: null,
+    },
+  ];
+  
+  DB.set('users', users);
+  DB.set('departments', departments);
+  DB.set('categories', categories);
+  DB.set('passports', passports);
+  DB.set('nextPassportSeq', 10239);
+  DB.set('notifications', []);
+  DB.set('currentUser', null);
+}
+
+// ---------- Auth ----------
+function getCurrentUser() {
+  const id = DB.get('currentUser');
+  if (!id) return null;
+  return DB.get('users').find(u => u.id === id) || null;
+}
+function login(email, password) {
+  const users = DB.get('users');
+  const u = users.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password);
+  if (!u) return { ok: false, error: 'Invalid credentials' };
+  DB.set('currentUser', u.id);
+  return { ok: true, user: u };
+}
+function logout() { DB.set('currentUser', null); location.hash = '#/'; }
+
+// ---------- Notifications ----------
+function addNotification(userId, title, message, type='info', relatedId=null) {
+  const list = DB.get('notifications', []);
+  list.unshift({ id: Date.now()+Math.random(), userId, title, message, type, relatedId, read:false, createdAt: new Date().toISOString() });
+  DB.set('notifications', list);
+}
+function getNotifications(userId) {
+  return DB.get('notifications', []).filter(n => n.userId === userId);
+}
+function markNotificationRead(id) {
+  const list = DB.get('notifications', []);
+  const n = list.find(x => x.id === id);
+  if (n) { n.read = true; DB.set('notifications', list); }
+}
+
+// ---------- Mock AI (Prototype AI Mode) ----------
+function analyzeComplaint(text) {
+  const lower = text.toLowerCase();
+  let category = 'Other', subcategory = 'General', dept = 'Administration', departmentId = 4;
+  const rules = [
+    { kws:['wifi','wi-fi','internet','network','login'], cat:'IT / Wi-Fi', sub:'Wi-Fi Unavailable', dept:'IT Support', did:5 },
+    { kws:['slow internet','slow wifi'], cat:'IT / Wi-Fi', sub:'Slow Internet', dept:'IT Support', did:5 },
+    { kws:['fee','payment','bill','refund'], cat:'Fees', sub:'Payment Failure', dept:'Accounts', did:3 },
+    { kws:['exam','hall ticket','admit card'], cat:'Examination', sub:'Exam Schedule', dept:'Examination Cell', did:2 },
+    { kws:['result','marks','grade'], cat:'Examination', sub:'Result Discrepancy', dept:'Examination Cell', did:2 },
+    { kws:['hostel','room','mess'], cat:'Hostel', sub:'Room Issue', dept:'Hostel', did:7 },
+    { kws:['water supply','no water'], cat:'Hostel', sub:'Water Supply', dept:'Hostel', did:7 },
+    { kws:['library','book'], cat:'Library', sub:'Library Account', dept:'Library', did:6 },
+    { kws:['bus','transport','route'], cat:'Transport', sub:'Bus Pass', dept:'Transport', did:8 },
+    { kws:['scholarship','stipend'], cat:'Scholarship', sub:'Disbursement', dept:'Scholarship', did:9 },
+    { kws:['placement','company','interview'], cat:'Placement', sub:'Registration', dept:'Placement', did:10 },
+    { kws:['attendance','class','lecture'], cat:'Academic', sub:'Attendance', dept:'Computer Science', did:1 },
+  ];
+  for (const r of rules) {
+    if (r.kws.some(k => lower.includes(k))) { category=r.cat; subcategory=r.sub; dept=r.dept; departmentId=r.did; break; }
+  }
+  // Priority
+  let priority = 'MEDIUM';
+  if (lower.includes('urgent') || lower.includes('emergency') || lower.includes('critical') || lower.includes('immediately')) priority = 'CRITICAL';
+  else if (lower.includes('three days') || lower.includes('3 days') || lower.includes('week') || lower.includes('month') || lower.includes('since monday')) priority = 'HIGH';
+  else if (lower.includes('today') || lower.includes('just now')) priority = 'LOW';
+  // Location
+  let location = 'Not specified';
+  const locMatch = text.match(/block\s+[a-z0-9]+/i) || text.match(/room\s+[a-z0-9]+/i) || text.match(/floor\s+[a-z0-9]+/i);
+  if (locMatch) location = locMatch[0].replace(/\b\w/g, c => c.toUpperCase());
+  // Duration
+  let duration = 'Not specified';
+  const durMatch = text.match(/(\d+\s+(day|days|week|weeks|month|months|hour|hours))/i);
+  if (durMatch) duration = durMatch[0];
+  else if (lower.includes('since monday')) duration = 'Since Monday';
+  else if (lower.includes('yesterday')) duration = 'Since yesterday';
+  else if (lower.includes('this morning')) duration = 'Since this morning';
+  // Summary
+  let summary = text.replace(/\s+/g, ' ').trim();
+  const firstSentence = summary.split(/[.!?]/)[0].trim();
+  if (firstSentence.length > 20) summary = firstSentence + '.';
+  if (summary.length > 140) summary = summary.slice(0, 137) + '...';
+  // Confidence
+  const confidence = Math.min(96, 78 + Math.floor(Math.random() * 15));
+  return { summary, category, subcategory, priority, location, duration, department: dept, departmentId, confidence };
+}
+
+// ---------- Passport Actions ----------
+function createPassport(userId, data) {
+  const passports = DB.get('passports', []);
+  const seq = DB.get('nextPassportSeq', 10239);
+  const pid = seq;
+  DB.set('nextPassportSeq', seq + 1);
+  const now = new Date().toISOString();
+  const passport = {
+    id: pid, problemId: 'PP-' + pid, userId,
+    title: data.summary.slice(0, 60),
+    originalDescription: data.originalDescription,
+    summary: data.summary,
+    category: data.category, subcategory: data.subcategory,
+    priority: data.priority, location: data.location, duration: data.duration,
+    departmentId: data.departmentId, assignedStaffId: null,
+    status: 'SUBMITTED', createdAt: now, reportedAt: now,
+    aiConfidence: data.confidence,
+    timeline: [
+      { time: now, event: 'Problem Submitted', by: DB.get('users').find(u=>u.id===userId)?.name || 'User' },
+      { time: now, event: 'AI Analysis Completed', by: 'System (Prototype AI)' },
+      { time: now, event: `Assigned to ${data.department}`, by: 'System' },
+    ],
+    remarks: [], escalations: [], resolution: null,
+  };
+  passports.unshift(passport);
+  DB.set('passports', passports);
+  addNotification(userId, 'Problem Passport Created', `Your passport ${passport.problemId} has been created and routed to ${data.department}.`, 'info', passport.id);
+  // Notify staff in that department
+  const staff = DB.get('users').filter(u => u.role === 'staff' && u.departmentId === data.departmentId);
+  staff.forEach(s => addNotification(s.id, 'New problem assigned', `New problem ${passport.problemId} assigned to your department.`, 'info', passport.id));
+  return passport;
+}
+
+function updatePassportStatus(passportId, newStatus, changedById, remark) {
+  const passports = DB.get('passports', []);
+  const p = passports.find(x => x.id === passportId);
+  if (!p) return;
+  const old = p.status;
+  p.status = newStatus;
+  if (newStatus === 'RESOLVED') p.resolvedAt = new Date().toISOString();
+  const user = DB.get('users').find(u => u.id === changedById);
+  p.timeline.push({ time: new Date().toISOString(), event: `Status changed ${old} → ${newStatus}`, by: user?.name || 'System' });
+  if (remark) {
+    p.remarks.push({ id: Date.now(), userId: changedById, userName: user?.name || 'Staff', text: remark, createdAt: new Date().toISOString() });
+  }
+  DB.set('passports', passports);
+  addNotification(p.userId, 'Problem Update', `${p.problemId}: status changed to ${newStatus}`, 'status', p.id);
+}
+
+function addRemark(passportId, userId, text) {
+  const passports = DB.get('passports', []);
+  const p = passports.find(x => x.id === passportId);
+  if (!p) return;
+  const user = DB.get('users').find(u => u.id === userId);
+  p.remarks.push({ id: Date.now(), userId, userName: user?.name || 'User', text, createdAt: new Date().toISOString() });
+  p.timeline.push({ time: new Date().toISOString(), event: 'Remark added', by: user?.name || 'User' });
+  DB.set('passports', passports);
+  // Notify student
+  if (user?.role === 'staff' || user?.role === 'admin') {
+    addNotification(p.userId, 'New Staff Remark', `Staff added a remark to ${p.problemId}.`, 'remark', p.id);
+  }
+}
+
+function escalatePassport(passportId, userId, reason) {
+  const passports = DB.get('passports', []);
+  const p = passports.find(x => x.id === passportId);
+  if (!p) return;
+  const user = DB.get('users').find(u => u.id === userId);
+  p.escalations.push({ id: Date.now(), fromUser: user?.name || 'Staff', reason, level: p.escalations.length + 1, createdAt: new Date().toISOString() });
+  p.status = 'ESCALATED';
+  p.timeline.push({ time: new Date().toISOString(), event: `Escalated: ${reason}`, by: user?.name || 'Staff' });
+  DB.set('passports', passports);
+  addNotification(p.userId, 'Problem Escalated', `${p.problemId} has been escalated.`, 'escalation', p.id);
+}
+
+function resolvePassport(passportId, userId, description) {
+  const passports = DB.get('passports', []);
+  const p = passports.find(x => x.id === passportId);
+  if (!p) return;
+  const user = DB.get('users').find(u => u.id === userId);
+  p.status = 'RESOLVED';
+  p.resolvedAt = new Date().toISOString();
+  p.resolution = { description, resolvedBy: userId, resolvedAt: p.resolvedAt };
+  p.timeline.push({ time: new Date().toISOString(), event: 'Problem Resolved', by: user?.name || 'Staff' });
+  DB.set('passports', passports);
+  addNotification(p.userId, 'Problem Resolved', `${p.problemId} has been resolved.`, 'resolution', p.id);
+}
+
+function assignPassport(passportId, staffId) {
+  const passports = DB.get('passports', []);
+  const p = passports.find(x => x.id === passportId);
+  if (!p) return;
+  const staff = DB.get('users').find(u => u.id === staffId);
+  p.assignedStaffId = staffId;
+  if (p.status === 'SUBMITTED') p.status = 'ASSIGNED';
+  p.timeline.push({ time: new Date().toISOString(), event: `Assigned to ${staff?.name || 'Staff'}`, by: 'System' });
+  DB.set('passports', passports);
+  addNotification(staffId, 'Problem Assigned', `You have been assigned ${p.problemId}.`, 'assignment', p.id);
+}
+
+// ---------- Status Badges ----------
+const STATUS_STYLES = {
+  'DRAFT': 'bg-gray-200 text-gray-800',
+  'SUBMITTED': 'bg-blue-100 text-blue-800',
+  'ASSIGNED': 'bg-indigo-100 text-indigo-800',
+  'IN_PROGRESS': 'bg-yellow-100 text-yellow-800',
+  'WAITING_FOR_INFORMATION': 'bg-orange-100 text-orange-800',
+  'ESCALATED': 'bg-red-100 text-red-800',
+  'RESOLVED': 'bg-green-100 text-green-800',
+  'CLOSED': 'bg-gray-300 text-gray-700',
+  'REOPENED': 'bg-purple-100 text-purple-800',
+};
+const PRIORITY_STYLES = {
+  'LOW': 'bg-blue-50 text-blue-700',
+  'MEDIUM': 'bg-yellow-50 text-yellow-700',
+  'HIGH': 'bg-orange-50 text-orange-700',
+  'CRITICAL': 'bg-red-50 text-red-700',
+};
+function statusBadge(s) { return `<span class="px-2 py-1 rounded-full text-xs font-semibold ${STATUS_STYLES[s] || 'bg-gray-200'}">${esc(s.replace(/_/g,' '))}</span>`; }
+function priorityBadge(p) { return `<span class="px-2 py-1 rounded-full text-xs font-semibold ${PRIORITY_STYLES[p] || 'bg-gray-200'}">${esc(p)}</span>`; }
+
+// ---------- Recurring Problem Detection (Prototype) ----------
+function detectRecurring() {
+  const passports = DB.get('passports', []);
+  const groups = {};
+  passports.forEach(p => {
+    const key = (p.category || 'Other') + '|' + (p.subcategory || 'General') + '|' + (p.location || 'unspecified').toLowerCase();
+    if (!groups[key]) groups[key] = { category: p.category, subcategory: p.subcategory, location: p.location, count: 0, ids: [], department: null };
+    groups[key].count++;
+    groups[key].ids.push(p.problemId);
+  });
+  const repeated = Object.values(groups).filter(g => g.count >= 2).sort((a,b) => b.count - a.count);
+  // Attach department from first matching passport
+  repeated.forEach(g => {
+    const p = passports.find(x => x.category === g.category && x.subcategory === g.subcategory);
+    if (p) {
+      const dept = DB.get('departments').find(d => d.id === p.departmentId);
+      g.department = dept?.name || 'Unknown';
+    }
+  });
+  return repeated;
+}
+
+// ---------- ROUTER ----------
+function navigate(hash) { location.hash = hash; }
+
+function render() {
+  const app = $('#app');
+  const hash = location.hash || '#/';
+  const user = getCurrentUser();
+  
+  // Route guard
+  const protectedPrefixes = ['#/student', '#/staff', '#/admin', '#/passport'];
+  if (protectedPrefixes.some(p => hash.startsWith(p)) && !user) {
+    navigate('#/login'); return;
+  }
+  
+  if (hash === '#/' || hash === '') return renderLanding(app);
+  if (hash === '#/login') return renderLogin(app);
+  if (hash === '#/student') return renderStudentDashboard(app, user);
+  if (hash === '#/student/new') return renderCreateProblem(app, user);
+  if (hash.startsWith('#/passport/')) return renderPassportPage(app, user, parseInt(hash.split('/')[2]));
+  if (hash === '#/staff') return renderStaffDashboard(app, user);
+  if (hash.startsWith('#/staff/passport/')) return renderStaffPassportPage(app, user, parseInt(hash.split('/')[3]));
+  if (hash === '#/admin') return renderAdminDashboard(app, user);
+  if (hash === '#/admin/users') return renderAdminUsers(app, user);
+  if (hash === '#/admin/departments') return renderAdminDepartments(app, user);
+  if (hash === '#/admin/recurring') return renderAdminRecurring(app, user);
+  if (hash === '#/notifications') return renderNotifications(app, user);
+  renderLanding(app);
+}
+
+// ---------- LANDING ----------
+function renderLanding(app) {
+  const user = getCurrentUser();
+  app.innerHTML = `
+  <div class="min-h-screen bg-gradient-to-br from-primary-50 via-white to-blue-50">
+    <nav class="bg-white/80 backdrop-blur border-b border-gray-200">
+      <div class="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+        <div class="flex items-center gap-2">
+          <div class="w-9 h-9 rounded-lg bg-primary-700 text-white flex items-center justify-center font-bold">PP</div>
+          <span class="text-xl font-bold text-primary-900">Problem Passport</span>
+        </div>
+        <div class="flex gap-3">
+          ${user ? `<a href="#/${user.role}" class="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700">Go to Dashboard</a>` :
+            `<a href="#/login" class="px-4 py-2 text-primary-700 hover:bg-primary-50 rounded-lg">Login</a>
+             <a href="#/login" class="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700">Try Demo</a>`}
+        </div>
+      </div>
+    </nav>
+
+    <section class="max-w-7xl mx-auto px-6 py-20 text-center">
+      <div class="inline-block px-3 py-1 bg-primary-100 text-primary-800 rounded-full text-sm font-semibold mb-4">
+        🎓 College Problem Resolution Platform
+      </div>
+      <h1 class="text-5xl md:text-6xl font-bold text-primary-900 mb-4">Explain Once.<br/>Resolve Faster.</h1>
+      <p class="text-xl text-gray-600 max-w-2xl mx-auto mb-8">
+        Turn messy complaints into structured, trackable problems without making people repeat themselves.
+      </p>
+      <div class="flex flex-wrap gap-4 justify-center">
+        <a href="#/login" class="px-8 py-4 bg-primary-600 text-white rounded-xl text-lg font-semibold hover:bg-primary-700 shadow-lg">Report a Problem</a>
+        <a href="#/login" class="px-8 py-4 bg-white border-2 border-primary-600 text-primary-700 rounded-xl text-lg font-semibold hover:bg-primary-50">Login</a>
+        <a href="#how-it-works" class="px-8 py-4 text-primary-700 text-lg font-semibold hover:underline">See How It Works →</a>
+      </div>
+    </section>
+
+    <section class="max-w-7xl mx-auto px-6 pb-20">
+      <div class="grid md:grid-cols-2 gap-8">
+        <div class="bg-white rounded-2xl p-8 shadow-lg border-t-4 border-red-400">
+          <div class="text-sm font-semibold text-red-600 mb-3">TRADITIONAL COMPLAINT</div>
+          <p class="text-gray-700 italic mb-4">
+            "My internet stopped working three days ago. I already contacted IT yesterday. They asked me to contact my department, and now I have to explain everything again..."
+          </p>
+          <div class="space-y-2 text-sm text-gray-500">
+            <div>❌ Repeated explanations</div>
+            <div>❌ Lost context</div>
+            <div>❌ No shared timeline</div>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl p-8 shadow-lg border-t-4 border-primary-500">
+          <div class="text-sm font-semibold text-primary-600 mb-3">PROBLEM PASSPORT</div>
+          <div class="space-y-2 text-sm">
+            <div><span class="font-semibold text-gray-500">Problem ID:</span> <span class="font-mono font-bold">PP-10234</span></div>
+            <div><span class="font-semibold text-gray-500">Category:</span> IT / Wi-Fi</div>
+            <div><span class="font-semibold text-gray-500">Summary:</span> Internet unavailable for three days despite previous support request.</div>
+            <div><span class="font-semibold text-gray-500">Status:</span> <span class="px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-800">IN PROGRESS</span></div>
+            <div><span class="font-semibold text-gray-500">Assigned:</span> IT Support</div>
+            <div><span class="font-semibold text-gray-500">Timeline:</span> Submitted → Assigned → Investigating</div>
+          </div>
+          <div class="mt-4 space-y-1 text-sm text-green-600">
+            <div>✅ Explain once, completely</div>
+            <div>✅ Full context preserved</div>
+            <div>✅ Shared timeline across departments</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="bg-white py-20">
+      <div class="max-w-7xl mx-auto px-6">
+        <h2 class="text-4xl font-bold text-center text-primary-900 mb-12">How Problem Passport Works</h2>
+        <div class="grid md:grid-cols-7 gap-4 text-center">
+          ${[
+            ['1','Explain','User describes the problem.'],
+            ['2','AI Understands','System extracts key information.'],
+            ['3','Passport Generated','Structured record is created.'],
+            ['4','Smart Routing','Sent to the right department.'],
+            ['5','Track','User follows the status.'],
+            ['6','Resolve','Staff records resolution.'],
+            ['7','Learn','System identifies recurring problems.'],
+          ].map(([n,title,desc])=>`
+            <div class="p-4">
+              <div class="w-12 h-12 mx-auto rounded-full bg-primary-600 text-white flex items-center justify-center font-bold mb-2">${n}</div>
+              <div class="font-semibold mb-1">${title}</div>
+              <div class="text-xs text-gray-600">${desc}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="py-20">
+      <div class="max-w-7xl mx-auto px-6">
+        <h2 class="text-4xl font-bold text-center text-primary-900 mb-12">Key Features</h2>
+        <div class="grid md:grid-cols-3 gap-6">
+          ${[
+            ['🎙️ Voice Input','Describe problems by voice. We transcribe and structure it.'],
+            ['🧠 AI Analysis','Automatic categorization, priority, and department routing.'],
+            ['📄 PDF & QR','Download professional PDF or share via secure QR.'],
+            ['📊 Analytics','See recurring institutional problems, not isolated complaints.'],
+            ['🔔 Notifications','Stay updated on every status change.'],
+            ['🔒 Role-Based Access','Students, staff and admins see only what they should.'],
+          ].map(([t,d])=>`
+            <div class="bg-white p-6 rounded-xl shadow hover:shadow-lg transition">
+              <div class="text-3xl mb-2">${t.split(' ')[0]}</div>
+              <div class="font-semibold mb-1">${t.split(' ').slice(1).join(' ')}</div>
+              <div class="text-sm text-gray-600">${d}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="bg-primary-900 text-white py-20">
+      <div class="max-w-4xl mx-auto px-6 text-center">
+        <div class="inline-block px-3 py-1 bg-primary-700 rounded-full text-sm font-semibold mb-4">⚠️ Prototype Notice</div>
+        <h2 class="text-3xl font-bold mb-4">This is a Prototype with Mock AI</h2>
+        <p class="text-primary-100 mb-6">
+          All AI features (classification, summarization, recurring detection) use <strong>keyword-based rules</strong>, not real machine learning.
+          The architecture is ready to connect a real AI provider (OpenAI, Whisper, Google Speech) later.
+        </p>
+        <a href="#/login" class="inline-block px-8 py-4 bg-white text-primary-900 rounded-xl font-semibold hover:bg-primary-50">Try the Demo →</a>
+      </div>
+    </section>
+
+    <footer class="bg-gray-900 text-gray-300 py-12">
+      <div class="max-w-7xl mx-auto px-6 text-center">
+        <div class="text-2xl font-bold text-white mb-2">Problem Passport</div>
+        <div class="text-sm">Explain Once. Resolve Faster.</div>
+        <div class="text-xs mt-4 text-gray-500">Prototype • Demo Accounts: student@demo.com / staff@demo.com / admin@demo.com</div>
+      </div>
+    </footer>
+  </div>`;
+}
+
+// ---------- LOGIN ----------
+function renderLogin(app) {
+  app.innerHTML = `
+  <div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-primary-50 to-blue-50 px-4">
+    <div class="max-w-md w-full bg-white rounded-2xl shadow-xl p-8">
+      <div class="text-center mb-6">
+        <div class="w-12 h-12 mx-auto rounded-lg bg-primary-700 text-white flex items-center justify-center font-bold mb-2">PP</div>
+        <h1 class="text-2xl font-bold text-primary-900">Sign in to Problem Passport</h1>
+      </div>
+      <div id="login-error" class="hidden bg-red-100 text-red-700 p-3 rounded-lg mb-4 text-sm"></div>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Email</label>
+          <input id="email" type="email" required class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" placeholder="you@college.edu" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+          <input id="password" type="password" required class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" />
+        </div>
+        <button type="submit" class="w-full bg-primary-600 text-white py-3 rounded-lg font-semibold hover:bg-primary-700">Sign In</button>
+      </form>
+      <div class="mt-6 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+        <div class="text-sm font-semibold text-yellow-800 mb-2">🎯 DEMO CREDENTIALS</div>
+        <div class="space-y-1 text-xs">
+          <button data-login="student@demo.com|student123" class="w-full text-left px-3 py-2 bg-white rounded hover:bg-yellow-100 flex justify-between">
+            <span><strong>Student</strong> — Arun Kumar</span><span class="text-gray-500">student@demo.com</span>
+          </button>
+          <button data-login="staff@demo.com|staff123" class="w-full text-left px-3 py-2 bg-white rounded hover:bg-yellow-100 flex justify-between">
+            <span><strong>Staff</strong> — Priya Sharma</span><span class="text-gray-500">staff@demo.com</span>
+          </button>
+          <button data-login="admin@demo.com|admin123" class="w-full text-left px-3 py-2 bg-white rounded hover:bg-yellow-100 flex justify-between">
+            <span><strong>Admin</strong> — Admin User</span><span class="text-gray-500">admin@demo.com</span>
+          </button>
+        </div>
+        <div class="text-xs text-gray-500 mt-2">Click any account to auto-fill</div>
+      </div>
+      <div class="mt-4 text-center">
+        <a href="#/" class="text-sm text-primary-600 hover:underline">← Back to home</a>
+      </div>
+    </div>
+  </div>`;
+  
+  $('#login-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const email = $('#email').value, pw = $('#password').value;
+    const res = login(email, pw);
+    if (!res.ok) {
+      const err = $('#login-error');
+      err.textContent = res.error;
+      err.classList.remove('hidden');
+      return;
+    }
+    navigate('#/' + res.user.role);
+  });
+  
+  $$('[data-login]').forEach(btn => btn.addEventListener('click', () => {
+    const [email, pw] = btn.dataset.login.split('|');
+    $('#email').value = email;
+    $('#password').value = pw;
+    $('#login-form').dispatchEvent(new Event('submit'));
+  }));
+}
+
+// ---------- DASHBOARD SHELL ----------
+function shell(user, content, activeLink) {
+  const notifications = getNotifications(user.id);
+  const unread = notifications.filter(n => !n.read).length;
+  return `
+  <div class="min-h-screen bg-gray-50">
+    <nav class="bg-white border-b border-gray-200 sticky top-0 z-40">
+      <div class="max-w-7xl mx-auto px-6 py-3 flex justify-between items-center">
+        <a href="#/${user.role}" class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-primary-700 text-white flex items-center justify-center font-bold text-sm">PP</div>
+          <span class="font-bold text-primary-900">Problem Passport</span>
+        </a>
+        <div class="flex items-center gap-4">
+          <span class="text-xs px-2 py-1 bg-yellow-100 text-yellow-800 rounded-full font-semibold">Prototype AI Mode</span>
+          <a href="#/notifications" class="relative p-2 hover:bg-gray-100 rounded-lg">
+            🔔 ${unread > 0 ? `<span class="absolute top-0 right-0 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">${unread}</span>` : ''}
+          </a>
+          <div class="text-right">
+            <div class="text-sm font-semibold">${esc(user.name)}</div>
+            <div class="text-xs text-gray-500 capitalize">${esc(user.role)}</div>
+          </div>
+          <button onclick="logout()" class="px-3 py-1 text-sm text-red-600 hover:bg-red-50 rounded-lg">Logout</button>
+        </div>
+      </div>
+    </nav>
+    <main class="max-w-7xl mx-auto px-6 py-8 fade-in">${content}</main>
+  </div>`;
+}
+
+// ---------- STUDENT DASHBOARD ----------
+function renderStudentDashboard(app, user) {
+  const passports = DB.get('passports', []).filter(p => p.userId === user.id);
+  const total = passports.length;
+  const open = passports.filter(p => !['RESOLVED','CLOSED'].includes(p.status)).length;
+  const inProgress = passports.filter(p => ['IN_PROGRESS','ASSIGNED','WAITING_FOR_INFORMATION'].includes(p.status)).length;
+  const resolved = passports.filter(p => ['RESOLVED','CLOSED'].includes(p.status)).length;
+  
+  const content = `
+    <div class="flex justify-between items-center mb-6">
+      <div>
+        <h1 class="text-3xl font-bold text-gray-900">Welcome back, ${esc(user.name.split(' ')[0])}</h1>
+        <p class="text-gray-600">Track your problems. Explain once, resolve faster.</p>
+      </div>
+      <a href="#/student/new" class="px-5 py-3 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700">+ Create New Problem</a>
+    </div>
+    
+    <div class="grid md:grid-cols-4 gap-4 mb-8">
+      ${[
+        ['Total Problems', total, 'text-primary-600'],
+        ['Open', open, 'text-orange-600'],
+        ['In Progress', inProgress, 'text-yellow-600'],
+        ['Resolved', resolved, 'text-green-600'],
+      ].map(([label, val, color])=>`
+        <div class="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
+          <div class="text-sm text-gray-500">${label}</div>
+          <div class="text-3xl font-bold ${color} mt-1">${val}</div>
+        </div>
+      `).join('')}
+    </div>
+    
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center">
+        <h2 class="font-semibold text-lg">Your Problem Passports</h2>
+      </div>
+      ${passports.length === 0 ? `<div class="p-12 text-center text-gray-500">No problems yet. Click "Create New Problem" to get started.</div>` : `
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+            <tr>
+              <th class="px-6 py-3 text-left">Problem ID</th>
+              <th class="px-6 py-3 text-left">Category</th>
+              <th class="px-6 py-3 text-left">Summary</th>
+              <th class="px-6 py-3 text-left">Department</th>
+              <th class="px-6 py-3 text-left">Status</th>
+              <th class="px-6 py-3 text-left">Created</th>
+              <th class="px-6 py-3 text-left">Priority</th>
+              <th class="px-6 py-3"></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${passports.map(p => {
+              const dept = DB.get('departments').find(d => d.id === p.departmentId);
+              return `
+              <tr class="border-t border-gray-100 hover:bg-gray-50">
+                <td class="px-6 py-3 font-mono font-semibold">${esc(p.problemId)}</td>
+                <td class="px-6 py-3">${esc(p.category)}</td>
+                <td class="px-6 py-3 max-w-xs truncate">${esc(p.summary)}</td>
+                <td class="px-6 py-3">${esc(dept?.name || '—')}</td>
+                <td class="px-6 py-3">${statusBadge(p.status)}</td>
+                <td class="px-6 py-3 text-gray-500">${fmtDate(p.createdAt)}</td>
+                <td class="px-6 py-3">${priorityBadge(p.priority)}</td>
+                <td class="px-6 py-3"><a href="#/passport/${p.id}" class="text-primary-600 font-semibold hover:underline">View →</a></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`}
+    </div>
+  `;
+  app.innerHTML = shell(user, content, 'student');
+}
+
+// ---------- CREATE PROBLEM ----------
+let createState = null;
+function renderCreateProblem(app, user) {
+  if (!createState) createState = { step: 1, description: '', files: [], analysis: null, editing: null };
+  
+  const step = createState.step;
+  const steps = ['Describe','AI Analysis','Preview','Submit'];
+  
+  let body = '';
+  if (step === 1) {
+    body = `
+      <div class="space-y-4">
+        <label class="block font-semibold">Describe your problem in your own words</label>
+        <textarea id="desc" rows="6" class="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" placeholder="Example: My Wi-Fi hasn't worked since Monday in Block B. I contacted IT yesterday but nothing happened...">${esc(createState.description)}</textarea>
+        
+        <div class="flex gap-3">
+          <button id="voice-btn" class="px-4 py-2 bg-purple-100 text-purple-700 rounded-lg font-semibold hover:bg-purple-200">🎙 Record Voice</button>
+          <button id="upload-btn" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg font-semibold hover:bg-gray-200">📎 Upload Evidence</button>
+          <input type="file" id="file-input" class="hidden" multiple />
+        </div>
+        <div id="voice-status" class="text-sm text-gray-600"></div>
+        <div id="file-list" class="text-sm text-gray-600"></div>
+        
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm">
+          <div class="font-semibold text-blue-800 mb-1">ℹ️ Prototype AI Mode</div>
+          <div class="text-blue-700">Voice transcription and analysis use simple rules for this demo. In production, this will connect to Whisper / Google Speech / OpenAI.</div>
+        </div>
+      </div>
+    `;
+  } else if (step === 2) {
+    const a = createState.analysis;
+    const cats = DB.get('categories');
+    const depts = DB.get('departments');
+    body = `
+      <div class="space-y-4">
+        <div class="bg-yellow-50 border border-yellow-200 rounded-lg p-3 text-sm">
+          <span class="font-semibold">⚠️ AI-generated — Please verify before submitting.</span> All fields below are editable.
+        </div>
+        
+        <div class="bg-gray-50 rounded-lg p-4">
+          <div class="text-xs text-gray-500 mb-1">Original Description</div>
+          <div class="text-sm">${esc(createState.description)}</div>
+        </div>
+        
+        <div class="grid md:grid-cols-2 gap-4">
+          <div class="md:col-span-2">
+            <label class="block text-sm font-medium mb-1">Summary</label>
+            <textarea id="f-summary" rows="2" class="w-full px-3 py-2 border rounded-lg">${esc(a.summary)}</textarea>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Category</label>
+            <select id="f-category" class="w-full px-3 py-2 border rounded-lg">
+              ${cats.map(c => `<option ${c.name===a.category?'selected':''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Subcategory</label>
+            <input id="f-subcategory" class="w-full px-3 py-2 border rounded-lg" value="${esc(a.subcategory)}" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Priority</label>
+            <select id="f-priority" class="w-full px-3 py-2 border rounded-lg">
+              ${['LOW','MEDIUM','HIGH','CRITICAL'].map(p => `<option ${p===a.priority?'selected':''}>${p}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Location</label>
+            <input id="f-location" class="w-full px-3 py-2 border rounded-lg" value="${esc(a.location)}" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Duration</label>
+            <input id="f-duration" class="w-full px-3 py-2 border rounded-lg" value="${esc(a.duration)}" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium mb-1">Suggested Department</label>
+            <select id="f-department" class="w-full px-3 py-2 border rounded-lg">
+              ${depts.map(d => `<option value="${d.id}" ${d.id===a.departmentId?'selected':''}>${esc(d.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        
+        <div class="bg-green-50 border border-green-200 rounded-lg p-3 text-sm">
+          <div class="font-semibold text-green-800">✅ AI Confidence: ${a.confidence}%</div>
+        </div>
+      </div>
+    `;
+  } else if (step === 3) {
+    const a = createState.analysis;
+    const dept = DB.get('departments').find(d => d.id === parseInt(a.departmentId));
+    body = `
+      <div class="passport-card rounded-2xl p-8 text-white relative overflow-hidden shadow-xl">
+        <div class="passport-watermark"></div>
+        <div class="relative">
+          <div class="flex justify-between items-start mb-6">
+            <div>
+              <div class="text-xs tracking-widest opacity-80">PROBLEM PASSPORT</div>
+              <div class="text-2xl font-bold mt-1">PP-PREVIEW</div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs opacity-80">Status</div>
+              <div class="text-lg font-semibold">PREVIEW</div>
+            </div>
+          </div>
+          <div class="grid md:grid-cols-2 gap-6">
+            <div>
+              <div class="text-xs uppercase opacity-70 mb-1">Summary</div>
+              <div class="font-medium">${esc(a.summary)}</div>
+            </div>
+            <div>
+              <div class="text-xs uppercase opacity-70 mb-1">Category</div>
+              <div class="font-medium">${esc(a.category)} → ${esc(a.subcategory)}</div>
+            </div>
+            <div>
+              <div class="text-xs uppercase opacity-70 mb-1">Priority</div>
+              <div class="font-medium">${esc(a.priority)}</div>
+            </div>
+            <div>
+              <div class="text-xs uppercase opacity-70 mb-1">Location</div>
+              <div class="font-medium">${esc(a.location)}</div>
+            </div>
+            <div>
+              <div class="text-xs uppercase opacity-70 mb-1">Duration</div>
+              <div class="font-medium">${esc(a.duration)}</div>
+            </div>
+            <div>
+              <div class="text-xs uppercase opacity-70 mb-1">Assigned Department</div>
+              <div class="font-medium">${esc(dept?.name || '—')}</div>
+            </div>
+          </div>
+          <div class="mt-6 pt-4 border-t border-white/20">
+            <div class="text-xs uppercase opacity-70 mb-2">Original Description</div>
+            <div class="text-sm opacity-90">${esc(createState.description)}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  
+  const content = `
+    <div class="max-w-3xl mx-auto">
+      <div class="mb-6">
+        <a href="#/student" class="text-primary-600 text-sm">← Back to dashboard</a>
+        <h1 class="text-2xl font-bold mt-2">Create Problem Passport</h1>
+      </div>
+      
+      <div class="flex gap-2 mb-6">
+        ${steps.map((s,i) => `
+          <div class="flex-1 text-center py-2 rounded-lg text-sm font-semibold ${i+1===step ? 'bg-primary-600 text-white' : i+1<step ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500'}">
+            ${i+1}. ${s}
+          </div>
+        `).join('')}
+      </div>
+      
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        ${body}
+      </div>
+      
+      <div class="flex justify-between mt-6">
+        <button id="prev-btn" class="px-6 py-3 ${step===1?'invisible':''} bg-gray-200 rounded-lg font-semibold hover:bg-gray-300">← Previous</button>
+        <button id="next-btn" class="px-6 py-3 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700">
+          ${step===3 ? 'Submit Passport' : 'Next →'}
+        </button>
+      </div>
+    </div>
+  `;
+  app.innerHTML = shell(user, content, 'create');
+  
+  // Event handlers
+  if (step === 1) {
+    const desc = $('#desc');
+    desc.addEventListener('input', e => { createState.description = e.target.value; });
+    $('#voice-btn').addEventListener('click', () => {
+      const status = $('#voice-status');
+      status.innerHTML = '🎙 Recording... <span id="rec-time">00:00</span>';
+      let sec = 0;
+      const iv = setInterval(() => { sec++; const m=String(Math.floor(sec/60)).padStart(2,'0'), s=String(sec%60).padStart(2,'0'); const el=$('#rec-time'); if (el) el.textContent = `${m}:${s}`; }, 1000);
+      setTimeout(() => {
+        clearInterval(iv);
+        status.innerHTML = '📝 Transcribing... (Prototype AI Mode)';
+        setTimeout(() => {
+          const mockText = "My Wi-Fi hasn't worked since Monday in Block B. I contacted IT yesterday but it is still not fixed.";
+          desc.value = mockText;
+          createState.description = mockText;
+          status.innerHTML = '✅ Transcribed (mock). You can edit the text above.';
+        }, 1500);
+      }, 4000);
+    });
+    $('#upload-btn').addEventListener('click', () => $('#file-input').click());
+    $('#file-input').addEventListener('change', e => {
+      const files = [...e.target.files];
+      createState.files.push(...files.map(f => ({ name: f.name, size: f.size, type: f.type })));
+      renderFileList();
+    });
+    renderFileList();
+  }
+  if (step === 2) {
+    // Wire inputs to analysis object
+    const a = createState.analysis;
+    $('#f-summary').addEventListener('input', e => a.summary = e.target.value);
+    $('#f-category').addEventListener('change', e => a.category = e.target.value);
+    $('#f-subcategory').addEventListener('input', e => a.subcategory = e.target.value);
+    $('#f-priority').addEventListener('change', e => a.priority = e.target.value);
+    $('#f-location').addEventListener('input', e => a.location = e.target.value);
+    $('#f-duration').addEventListener('input', e => a.duration = e.target.value);
+    $('#f-department').addEventListener('change', e => a.departmentId = parseInt(e.target.value));
+  }
+  
+  $('#prev-btn').addEventListener('click', () => { if (createState.step > 1) { createState.step--; render(); } });
+  $('#next-btn').addEventListener('click', () => {
+    if (createState.step === 1) {
+      if (!createState.description.trim() || createState.description.length < 10) {
+        alert('Please describe your problem (at least 10 characters).'); return;
+      }
+      createState.analysis = analyzeComplaint(createState.description);
+      createState.step = 2; render();
+    } else if (createState.step === 2) {
+      createState.step = 3; render();
+    } else if (createState.step === 3) {
+      // Submit!
+      const a = createState.analysis;
+      const dept = DB.get('departments').find(d => d.id === parseInt(a.departmentId));
+      const passport = createPassport(user.id, {
+        originalDescription: createState.description,
+        summary: a.summary, category: a.category, subcategory: a.subcategory,
+        priority: a.priority, location: a.location, duration: a.duration,
+        departmentId: parseInt(a.departmentId), department: dept?.name || 'Unknown',
+        confidence: a.confidence,
+      });
+      createState = null;
+      navigate('#/passport/' + passport.id);
+    }
+  });
+}
+function renderFileList() {
+  const el = $('#file-list'); if (!el) return;
+  if (!createState.files.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<div class="font-medium mb-1">Attached files:</div>' + createState.files.map(f => 
+    `<div class="flex justify-between items-center bg-gray-100 rounded px-3 py-1 mb-1"><span>📎 ${esc(f.name)}</span><span class="text-xs text-gray-500">${(f.size/1024).toFixed(1)} KB</span></div>`
+  ).join('');
+}
+
+// ---------- PASSPORT PAGE (Student view) ----------
+function renderPassportPage(app, user, passportId) {
+  const p = DB.get('passports', []).find(x => x.id === passportId);
+  if (!p) { app.innerHTML = shell(user, '<div class="text-center py-12 text-gray-500">Passport not found</div>', 'passport'); return; }
+  // Security: student can only view own passport
+  if (user.role === 'student' && p.userId !== user.id) {
+    app.innerHTML = shell(user, '<div class="bg-red-50 border border-red-200 text-red-700 p-6 rounded-lg">You are not authorized to view this passport.</div>', 'passport');
+    return;
+  }
+  app.innerHTML = shell(user, renderPassportDetail(p, user), 'passport');
+  attachPassportHandlers(p, user);
+  // Render QR
+  const qrEl = $('#qr-container');
+  if (qrEl && typeof QRCode !== 'undefined') {
+    qrEl.innerHTML = '';
+    new QRCode(qrEl, { text: location.origin + location.pathname + '#/passport/' + p.id, width: 140, height: 140 });
+  }
+}
+
+function renderPassportDetail(p, user) {
+  const dept = DB.get('departments').find(d => d.id === p.departmentId);
+  const staff = p.assignedStaffId ? DB.get('users').find(u => u.id === p.assignedStaffId) : null;
+  const reporter = DB.get('users').find(u => u.id === p.userId);
+  const isStaffView = user.role === 'staff' || user.role === 'admin';
+  
+  return `
+    <div class="mb-6 flex justify-between items-center no-print">
+      <a href="#/${user.role}" class="text-primary-600 text-sm">← Back to dashboard</a>
+      <div class="flex gap-2">
+        <button onclick="window.print()" class="px-4 py-2 bg-gray-100 rounded-lg text-sm font-semibold hover:bg-gray-200">📄 Download PDF</button>
+      </div>
+    </div>
+    
+    <div class="passport-card rounded-2xl p-8 text-white relative overflow-hidden shadow-2xl mb-6">
+      <div class="passport-watermark"></div>
+      <div class="relative">
+        <div class="flex justify-between items-start mb-6">
+          <div>
+            <div class="text-xs tracking-widest opacity-80">PROBLEM PASSPORT</div>
+            <div class="text-3xl font-bold mt-1 font-mono">${esc(p.problemId)}</div>
+          </div>
+          <div class="text-right space-y-1">
+            <div class="text-xs opacity-80">Status</div>
+            <div class="px-3 py-1 rounded-full text-sm font-semibold ${STATUS_STYLES[p.status] || 'bg-gray-200'}">${esc(p.status.replace(/_/g,' '))}</div>
+            <div class="text-xs opacity-80 mt-1">Priority</div>
+            <div class="px-3 py-0.5 rounded-full text-sm font-semibold ${PRIORITY_STYLES[p.priority] || 'bg-gray-200'}">${esc(p.priority)}</div>
+          </div>
+        </div>
+        <div class="grid md:grid-cols-3 gap-6">
+          <div class="md:col-span-2">
+            <div class="text-xs uppercase opacity-70 mb-1">Problem Summary</div>
+            <div class="text-lg font-medium">${esc(p.summary)}</div>
+          </div>
+          <div>
+            <div class="text-xs uppercase opacity-70 mb-1">Reported By</div>
+            <div class="font-medium">${esc(reporter?.name || 'Unknown')}</div>
+            <div class="text-xs opacity-70">${esc(reporter?.studentId || reporter?.email || '')}</div>
+          </div>
+        </div>
+        <div class="mt-6 pt-4 border-t border-white/20 grid md:grid-cols-4 gap-4 text-sm">
+          <div><div class="text-xs opacity-70">Category</div><div class="font-medium">${esc(p.category)}</div></div>
+          <div><div class="text-xs opacity-70">Subcategory</div><div class="font-medium">${esc(p.subcategory)}</div></div>
+          <div><div class="text-xs opacity-70">Location</div><div class="font-medium">${esc(p.location)}</div></div>
+          <div><div class="text-xs opacity-70">Duration</div><div class="font-medium">${esc(p.duration)}</div></div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="grid md:grid-cols-3 gap-6">
+      <div class="md:col-span-2 space-y-6">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="font-bold text-lg mb-3">Original Description</h3>
+          <p class="text-gray-700 leading-relaxed">${esc(p.originalDescription)}</p>
+        </div>
+        
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="font-bold text-lg mb-4">Timeline</h3>
+          <div class="space-y-4">
+            ${p.timeline.map(t => `
+              <div class="flex gap-4">
+                <div class="flex flex-col items-center">
+                  <div class="status-dot bg-primary-500 mt-1"></div>
+                  <div class="w-0.5 flex-1 bg-gray-200"></div>
+                </div>
+                <div class="pb-4 flex-1">
+                  <div class="font-medium text-sm">${esc(t.event)}</div>
+                  <div class="text-xs text-gray-500">${fmtDateTime(t.time)} • ${esc(t.by)}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        
+        ${p.remarks.length > 0 ? `
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="font-bold text-lg mb-4">Staff Remarks</h3>
+          <div class="space-y-3">
+            ${p.remarks.map(r => `
+              <div class="bg-gray-50 rounded-lg p-3">
+                <div class="flex justify-between items-start mb-1">
+                  <div class="font-semibold text-sm">${esc(r.userName)}</div>
+                  <div class="text-xs text-gray-500">${fmtDateTime(r.createdAt)}</div>
+                </div>
+                <div class="text-sm text-gray-700">${esc(r.text)}</div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        ` : ''}
+        
+        ${user.role === 'student' ? `
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="font-bold text-lg mb-3">Add a Follow-up</h3>
+          <textarea id="new-remark" rows="3" class="w-full px-3 py-2 border rounded-lg" placeholder="Add more information..."></textarea>
+          <button id="add-remark-btn" class="mt-2 px-4 py-2 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700">Send</button>
+        </div>
+        ` : ''}
+        
+        ${p.resolution ? `
+        <div class="bg-green-50 border border-green-200 rounded-xl p-6">
+          <h3 class="font-bold text-lg text-green-800 mb-2">✅ Resolution</h3>
+          <p class="text-green-900">${esc(p.resolution.description)}</p>
+          <div class="text-xs text-green-700 mt-2">Resolved on ${fmtDateTime(p.resolution.resolvedAt)}</div>
+        </div>
+        ` : ''}
+        
+        ${p.escalations.length > 0 ? `
+        <div class="bg-red-50 border border-red-200 rounded-xl p-6">
+          <h3 class="font-bold text-lg text-red-800 mb-3">Escalations</h3>
+          ${p.escalations.map(e => `
+            <div class="text-sm mb-2">
+              <div class="font-semibold">Level ${e.level} — ${esc(e.fromUser)}</div>
+              <div class="text-red-700">${esc(e.reason)}</div>
+              <div class="text-xs text-red-600">${fmtDateTime(e.createdAt)}</div>
+            </div>
+          `).join('')}
+        </div>
+        ` : ''}
+      </div>
+      
+      <div class="space-y-6">
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="font-bold mb-3">Assignment</h3>
+          <div class="space-y-2 text-sm">
+            <div><span class="text-gray-500">Department:</span> <span class="font-medium">${esc(dept?.name || '—')}</span></div>
+            <div><span class="text-gray-500">Staff:</span> <span class="font-medium">${esc(staff?.name || 'Unassigned')}</span></div>
+            <div><span class="text-gray-500">Reported:</span> <span class="font-medium">${fmtDate(p.reportedAt)}</span></div>
+          </div>
+        </div>
+        
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <h3 class="font-bold mb-3">Share via QR</h3>
+          <div id="qr-container" class="flex justify-center"></div>
+          <p class="text-xs text-gray-500 mt-2 text-center">Scan to open this passport. Requires authentication to view.</p>
+        </div>
+        
+        <div class="bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs">
+          <div class="font-semibold text-blue-800">Prototype AI Mode</div>
+          <div class="text-blue-700">AI Confidence: ${p.aiConfidence}% (keyword-based, not real ML)</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function attachPassportHandlers(p, user) {
+  const addBtn = $('#add-remark-btn');
+  if (addBtn) addBtn.addEventListener('click', () => {
+    const text = $('#new-remark').value.trim();
+    if (!text) return;
+    addRemark(p.id, user.id, text);
+    render();
+  });
+}
+
+// ---------- STAFF DASHBOARD ----------
+let staffFilters = { status:'', priority:'', search:'' };
+function renderStaffDashboard(app, user) {
+  let passports = DB.get('passports', []);
+  // Staff only see their department's problems
+  passports = passports.filter(p => p.departmentId === user.departmentId);
+  
+  if (staffFilters.status) passports = passports.filter(p => p.status === staffFilters.status);
+  if (staffFilters.priority) passports = passports.filter(p => p.priority === staffFilters.priority);
+  if (staffFilters.search) {
+    const s = staffFilters.search.toLowerCase();
+    passports = passports.filter(p => 
+      p.problemId.toLowerCase().includes(s) ||
+      p.summary.toLowerCase().includes(s) ||
+      (p.originalDescription || '').toLowerCase().includes(s) ||
+      (DB.get('users').find(u=>u.id===p.userId)?.name || '').toLowerCase().includes(s)
+    );
+  }
+  
+  const dept = DB.get('departments').find(d => d.id === user.departmentId);
+  const allDeptPassports = DB.get('passports', []).filter(p => p.departmentId === user.departmentId);
+  
+  const content = `
+    <div class="mb-6">
+      <h1 class="text-3xl font-bold">${esc(dept?.name || 'Department')} — Staff Dashboard</h1>
+      <p class="text-gray-600">View assigned problems. Complete context provided.</p>
+    </div>
+    
+    <div class="grid md:grid-cols-5 gap-4 mb-6">
+      ${[
+        ['New', allDeptPassports.filter(p=>p.status==='SUBMITTED').length],
+        ['Assigned', allDeptPassports.filter(p=>p.status==='ASSIGNED').length],
+        ['In Progress', allDeptPassports.filter(p=>p.status==='IN_PROGRESS').length],
+        ['Escalated', allDeptPassports.filter(p=>p.status==='ESCALATED').length],
+        ['Resolved', allDeptPassports.filter(p=>['RESOLVED','CLOSED'].includes(p.status)).length],
+      ].map(([label,val]) => `
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
+          <div class="text-xs text-gray-500">${label}</div>
+          <div class="text-2xl font-bold mt-1">${val}</div>
+        </div>
+      `).join('')}
+    </div>
+    
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 mb-4 flex flex-wrap gap-3">
+      <input id="filter-search" value="${esc(staffFilters.search)}" placeholder="🔍 Search by Problem ID, student, keywords..." class="flex-1 min-w-[200px] px-3 py-2 border rounded-lg" />
+      <select id="filter-status" class="px-3 py-2 border rounded-lg">
+        <option value="">All Status</option>
+        ${Object.keys(STATUS_STYLES).map(s => `<option value="${s}" ${staffFilters.status===s?'selected':''}>${s.replace(/_/g,' ')}</option>`).join('')}
+      </select>
+      <select id="filter-priority" class="px-3 py-2 border rounded-lg">
+        <option value="">All Priority</option>
+        ${['LOW','MEDIUM','HIGH','CRITICAL'].map(p => `<option value="${p}" ${staffFilters.priority===p?'selected':''}>${p}</option>`).join('')}
+      </select>
+    </div>
+    
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+            <tr>
+              <th class="px-6 py-3 text-left">Problem ID</th>
+              <th class="px-6 py-3 text-left">Student</th>
+              <th class="px-6 py-3 text-left">Category</th>
+              <th class="px-6 py-3 text-left">Priority</th>
+              <th class="px-6 py-3 text-left">Created</th>
+              <th class="px-6 py-3 text-left">Status</th>
+              <th class="px-6 py-3"></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${passports.length === 0 ? `<tr><td colspan="7" class="p-8 text-center text-gray-500">No problems match your filters.</td></tr>` :
+              passports.map(p => {
+                const student = DB.get('users').find(u => u.id === p.userId);
+                return `
+                <tr class="border-t border-gray-100 hover:bg-gray-50">
+                  <td class="px-6 py-3 font-mono font-semibold">${esc(p.problemId)}</td>
+                  <td class="px-6 py-3">${esc(student?.name || 'Unknown')}</td>
+                  <td class="px-6 py-3">${esc(p.category)}</td>
+                  <td class="px-6 py-3">${priorityBadge(p.priority)}</td>
+                  <td class="px-6 py-3 text-gray-500">${fmtDate(p.createdAt)}</td>
+                  <td class="px-6 py-3">${statusBadge(p.status)}</td>
+                  <td class="px-6 py-3"><a href="#/staff/passport/${p.id}" class="text-primary-600 font-semibold hover:underline">Open →</a></td>
+                </tr>`;
+              }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+  app.innerHTML = shell(user, content, 'staff');
+  
+  $('#filter-search').addEventListener('input', e => { staffFilters.search = e.target.value; render(); });
+  $('#filter-status').addEventListener('change', e => { staffFilters.status = e.target.value; render(); });
+  $('#filter-priority').addEventListener('change', e => { staffFilters.priority = e.target.value; render(); });
+}
+
+// ---------- STAFF PASSPORT VIEW ----------
+function renderStaffPassportPage(app, user, passportId) {
+  const p = DB.get('passports', []).find(x => x.id === passportId);
+  if (!p) { app.innerHTML = shell(user, '<div class="text-center py-12 text-gray-500">Not found</div>', 'staff'); return; }
+  if (user.role === 'staff' && p.departmentId !== user.departmentId) {
+    app.innerHTML = shell(user, '<div class="bg-red-50 border border-red-200 text-red-700 p-6 rounded-lg">This problem belongs to a different department.</div>', 'staff');
+    return;
+  }
+  
+  const staffList = DB.get('users').filter(u => u.role === 'staff' && u.departmentId === p.departmentId);
+  
+  const actions = `
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6 no-print">
+      <h3 class="font-bold mb-3">Staff Actions</h3>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div>
+          <label class="text-xs text-gray-500">Update Status</label>
+          <select id="status-select" class="w-full mt-1 px-3 py-2 border rounded-lg">
+            ${Object.keys(STATUS_STYLES).map(s => `<option value="${s}" ${p.status===s?'selected':''}>${s.replace(/_/g,' ')}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-gray-500">Assign to Staff</label>
+          <select id="assign-select" class="w-full mt-1 px-3 py-2 border rounded-lg">
+            <option value="">Unassigned</option>
+            ${staffList.map(s => `<option value="${s.id}" ${p.assignedStaffId===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="mt-3">
+        <label class="text-xs text-gray-500">Add Remark</label>
+        <textarea id="remark-text" rows="2" class="w-full mt-1 px-3 py-2 border rounded-lg" placeholder="Add a note about this problem..."></textarea>
+        <button id="add-remark-btn" class="mt-2 px-4 py-2 bg-primary-600 text-white rounded-lg font-semibold hover:bg-primary-700">Add Remark</button>
+      </div>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <button id="save-status-btn" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700">Update Status</button>
+        <button id="save-assign-btn" class="px-4 py-2 bg-purple-600 text-white rounded-lg font-semibold hover:bg-purple-700">Assign</button>
+        <button id="escalate-btn" class="px-4 py-2 bg-orange-600 text-white rounded-lg font-semibold hover:bg-orange-700">Escalate</button>
+        <button id="resolve-btn" class="px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700">Resolve</button>
+      </div>
+    </div>
+  `;
+  
+  app.innerHTML = shell(user, `
+    <div class="mb-6 no-print">
+      <a href="#/staff" class="text-primary-600 text-sm">← Back to dashboard</a>
+    </div>
+    ${actions}
+    ${renderPassportDetail(p, user)}
+  `, 'staff');
+  
+  $('#save-status-btn').addEventListener('click', () => {
+    const newStatus = $('#status-select').value;
+    updatePassportStatus(p.id, newStatus, user.id);
+    render();
+  });
+  $('#save-assign-btn').addEventListener('click', () => {
+    const staffId = parseInt($('#assign-select').value);
+    if (staffId) { assignPassport(p.id, staffId); render(); }
+  });
+  $('#add-remark-btn').addEventListener('click', () => {
+    const text = $('#remark-text').value.trim();
+    if (!text) return;
+    addRemark(p.id, user.id, text);
+    render();
+  });
+  $('#escalate-btn').addEventListener('click', () => {
+    const reason = prompt('Reason for escalation:');
+    if (reason) { escalatePassport(p.id, user.id, reason); render(); }
+  });
+  $('#resolve-btn').addEventListener('click', () => {
+    const desc = prompt('Resolution description:');
+    if (desc) { resolvePassport(p.id, user.id, desc); render(); }
+  });
+}
+
+// ---------- ADMIN DASHBOARD ----------
+function renderAdminDashboard(app, user) {
+  const passports = DB.get('passports', []);
+  const total = passports.length;
+  const open = passports.filter(p => !['RESOLVED','CLOSED'].includes(p.status)).length;
+  const resolved = passports.filter(p => ['RESOLVED','CLOSED'].includes(p.status)).length;
+  const escalated = passports.filter(p => p.status === 'ESCALATED').length;
+  const recurring = detectRecurring();
+  
+  // Resolution time
+  const resolvedOnes = passports.filter(p => p.resolvedAt);
+  const avgTime = resolvedOnes.length ? (resolvedOnes.reduce((s,p) => s + (new Date(p.resolvedAt) - new Date(p.createdAt)), 0) / resolvedOnes.length / 3600000).toFixed(1) : '—';
+  
+  // By category
+  const byCat = {};
+  passports.forEach(p => { byCat[p.category] = (byCat[p.category]||0)+1; });
+  const maxCat = Math.max(1, ...Object.values(byCat));
+  
+  // By department
+  const byDept = {};
+  passports.forEach(p => { const d = DB.get('departments').find(x=>x.id===p.departmentId); if (d) byDept[d.name] = (byDept[d.name]||0)+1; });
+  const maxDept = Math.max(1, ...Object.values(byDept));
+  
+  // By status
+  const byStatus = {};
+  passports.forEach(p => { byStatus[p.status] = (byStatus[p.status]||0)+1; });
+  const maxStatus = Math.max(1, ...Object.values(byStatus));
+  
+  const content = `
+    <div class="flex justify-between items-center mb-6">
+      <div>
+        <h1 class="text-3xl font-bold">Admin Dashboard</h1>
+        <p class="text-gray-600">Institutional insights across all problems</p>
+      </div>
+      <div class="flex gap-2">
+        <a href="#/admin/users" class="px-4 py-2 bg-white border rounded-lg hover:bg-gray-50">👥 Users</a>
+        <a href="#/admin/departments" class="px-4 py-2 bg-white border rounded-lg hover:bg-gray-50">🏢 Departments</a>
+        <a href="#/admin/recurring" class="px-4 py-2 bg-orange-100 text-orange-700 rounded-lg hover:bg-orange-200 font-semibold">🔁 Recurring (${recurring.length})</a>
+      </div>
+    </div>
+    
+    <div class="grid md:grid-cols-6 gap-4 mb-8">
+      ${[
+        ['Total Problems', total, 'text-primary-600'],
+        ['Open', open, 'text-orange-600'],
+        ['Resolved', resolved, 'text-green-600'],
+        ['Escalated', escalated, 'text-red-600'],
+        ['Avg Resolution (h)', avgTime, 'text-purple-600'],
+        ['Recurring Groups', recurring.length, 'text-yellow-600'],
+      ].map(([label,val,color]) => `
+        <div class="bg-white rounded-xl p-4 shadow-sm border border-gray-100">
+          <div class="text-xs text-gray-500">${label}</div>
+          <div class="text-2xl font-bold ${color} mt-1">${val}</div>
+        </div>
+      `).join('')}
+    </div>
+    
+    <div class="grid md:grid-cols-2 gap-6 mb-6">
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <h3 class="font-bold mb-4">Problems by Category</h3>
+        <div class="space-y-2">
+          ${Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([cat,cnt]) => `
+            <div>
+              <div class="flex justify-between text-sm mb-1"><span>${esc(cat)}</span><span class="font-semibold">${cnt}</span></div>
+              <div class="bg-gray-100 rounded-full h-2"><div class="bg-primary-500 h-2 rounded-full" style="width:${(cnt/maxCat)*100}%"></div></div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+      
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <h3 class="font-bold mb-4">Problems by Department</h3>
+        <div class="space-y-2">
+          ${Object.entries(byDept).sort((a,b)=>b[1]-a[1]).map(([d,cnt]) => `
+            <div>
+              <div class="flex justify-between text-sm mb-1"><span>${esc(d)}</span><span class="font-semibold">${cnt}</span></div>
+              <div class="bg-gray-100 rounded-full h-2"><div class="bg-accent h-2 rounded-full" style="width:${(cnt/maxDept)*100}%"></div></div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+      
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <h3 class="font-bold mb-4">Problems by Status</h3>
+        <div class="space-y-2">
+          ${Object.entries(byStatus).sort((a,b)=>b[1]-a[1]).map(([s,cnt]) => `
+            <div>
+              <div class="flex justify-between text-sm mb-1"><span>${s.replace(/_/g,' ')}</span><span class="font-semibold">${cnt}</span></div>
+              <div class="bg-gray-100 rounded-full h-2"><div class="bg-secondary h-2 rounded-full" style="width:${(cnt/maxStatus)*100}%"></div></div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+      
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+        <h3 class="font-bold mb-4">All Problem Passports</h3>
+        <div class="space-y-2 max-h-64 overflow-y-auto">
+          ${passports.map(p => {
+            const dept = DB.get('departments').find(d => d.id === p.departmentId);
+            return `
+            <a href="#/passport/${p.id}" class="block p-2 hover:bg-gray-50 rounded border border-gray-100">
+              <div class="flex justify-between items-center">
+                <div>
+                  <div class="font-mono text-sm font-semibold">${esc(p.problemId)}</div>
+                  <div class="text-xs text-gray-500">${esc(dept?.name || '—')} • ${esc(p.category)}</div>
+                </div>
+                <div>${statusBadge(p.status)}</div>
+              </div>
+            </a>`;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+    
+    <div class="bg-yellow-50 border border-yellow-200 rounded-xl p-4 text-sm">
+      <div class="font-semibold text-yellow-800">⚠️ Prototype AI Mode</div>
+      <div class="text-yellow-700">Analytics are computed from local data. Recurring problem detection uses keyword grouping, not semantic similarity. In production this would use embeddings and clustering.</div>
+    </div>
+  `;
+  app.innerHTML = shell(user, content, 'admin');
+}
+
+// ---------- ADMIN USERS ----------
+function renderAdminUsers(app, user) {
+  const users = DB.get('users', []);
+  const content = `
+    <div class="mb-6">
+      <a href="#/admin" class="text-primary-600 text-sm">← Back to Admin</a>
+      <h1 class="text-3xl font-bold mt-2">Manage Users</h1>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <table class="w-full text-sm">
+        <thead class="bg-gray-50 text-xs uppercase text-gray-500">
+          <tr>
+            <th class="px-6 py-3 text-left">Name</th>
+            <th class="px-6 py-3 text-left">Email</th>
+            <th class="px-6 py-3 text-left">Role</th>
+            <th class="px-6 py-3 text-left">Department</th>
+            <th class="px-6 py-3 text-left">Student ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${users.map(u => {
+            const dept = u.departmentId ? DB.get('departments').find(d => d.id === u.departmentId) : null;
+            return `
+            <tr class="border-t border-gray-100">
+              <td class="px-6 py-3 font-semibold">${esc(u.name)}</td>
+              <td class="px-6 py-3">${esc(u.email)}</td>
+              <td class="px-6 py-3"><span class="px-2 py-1 rounded-full text-xs font-semibold ${u.role==='admin'?'bg-red-100 text-red-800':u.role==='staff'?'bg-purple-100 text-purple-800':'bg-blue-100 text-blue-800'} capitalize">${esc(u.role)}</span></td>
+              <td class="px-6 py-3">${esc(dept?.name || '—')}</td>
+              <td class="px-6 py-3 font-mono text-xs">${esc(u.studentId || '—')}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+  app.innerHTML = shell(user, content, 'admin');
+}
+
+// ---------- ADMIN DEPARTMENTS ----------
+function renderAdminDepartments(app, user) {
+  const depts = DB.get('departments', []);
+  const content = `
+    <div class="mb-6">
+      <a href="#/admin" class="text-primary-600 text-sm">← Back to Admin</a>
+      <h1 class="text-3xl font-bold mt-2">Manage Departments</h1>
+    </div>
+    <div class="grid md:grid-cols-3 gap-4">
+      ${depts.map(d => {
+        const cnt = DB.get('passports', []).filter(p => p.departmentId === d.id).length;
+        return `
+        <div class="bg-white rounded-xl p-5 shadow-sm border border-gray-100">
+          <div class="font-bold">${esc(d.name)}</div>
+          <div class="text-sm text-gray-500">${cnt} problem${cnt!==1?'s':''}</div>
+        </div>`;
+      }).join('')}
+    </div>
+  `;
+  app.innerHTML = shell(user, content, 'admin');
+}
+
+// ---------- ADMIN RECURRING ----------
+function renderAdminRecurring(app, user) {
+  const recurring = detectRecurring();
+  const content = `
+    <div class="mb-6">
+      <a href="#/admin" class="text-primary-600 text-sm">← Back to Admin</a>
+      <h1 class="text-3xl font-bold mt-2">Recurring Problem Detection</h1>
+      <p class="text-gray-600 mt-1">Problems grouped by category + subcategory + location</p>
+    </div>
+    
+    <div class="bg-blue-50 border border-blue-200 rounded-xl p-4 mb-6 text-sm">
+      <div class="font-semibold text-blue-800">🔍 Prototype AI Mode</div>
+      <div class="text-blue-700">This uses simple grouping (category + subcategory + location). In production, this would use semantic embeddings and clustering.</div>
+    </div>
+    
+    ${recurring.length === 0 ? `<div class="bg-white rounded-xl p-12 text-center text-gray-500">No recurring problems detected yet. Submit more problems to see patterns.</div>` : `
+    <div class="space-y-4">
+      ${recurring.map(g => `
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+          <div class="flex justify-between items-start mb-3">
+            <div>
+              <div class="text-xs text-gray-500 uppercase">Possible Common Problem</div>
+              <div class="text-xl font-bold">${esc(g.category)} — ${esc(g.subcategory)}${g.location !== 'Not specified' && g.location !== 'unspecified' ? ' at ' + esc(g.location) : ''}</div>
+            </div>
+            <span class="px-3 py-1 bg-red-100 text-red-800 rounded-full text-sm font-semibold">${g.count} reports</span>
+          </div>
+          <div class="grid grid-cols-2 gap-4 text-sm">
+            <div><span class="text-gray-500">Department:</span> <span class="font-medium">${esc(g.department || '—')}</span></div>
+            <div><span class="text-gray-500">Affected Reports:</span> <span class="font-mono text-xs">${g.ids.join(', ')}</span></div>
+          </div>
+        </div>
+      `).join('')}
+    </div>`}
+  `;
+  app.innerHTML = shell(user, content, 'admin');
+}
+
+// ---------- NOTIFICATIONS ----------
+function renderNotifications(app, user) {
+  const notifications = getNotifications(user.id);
+  // Mark all read
+  const all = DB.get('notifications', []);
+  all.forEach(n => { if (n.userId === user.id) n.read = true; });
+  DB.set('notifications', all);
+  
+  const content = `
+    <div class="mb-6">
+      <a href="#/${user.role}" class="text-primary-600 text-sm">← Back to Dashboard</a>
+      <h1 class="text-3xl font-bold mt-2">Notifications</h1>
+    </div>
+    ${notifications.length === 0 ? `<div class="bg-white rounded-xl p-12 text-center text-gray-500">No notifications yet.</div>` : `
+    <div class="space-y-3">
+      ${notifications.map(n => `
+        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 ${!n.read ? 'border-l-4 border-l-primary-500' : ''}">
+          <div class="flex justify-between items-start">
+            <div>
+              <div class="font-semibold">${esc(n.title)}</div>
+              <div class="text-sm text-gray-600 mt-1">${esc(n.message)}</div>
+            </div>
+            <div class="text-xs text-gray-500 whitespace-nowrap ml-4">${timeAgo(n.createdAt)}</div>
+          </div>
+          ${n.relatedId ? `<a href="#/${user.role === 'staff' ? 'staff/passport/' : 'passport/'}${n.relatedId}" class="inline-block mt-2 text-primary-600 text-sm font-semibold hover:underline">View Passport →</a>` : ''}
+        </div>
+      `).join('')}
+    </div>`}
+  `;
+  app.innerHTML = shell(user, content, 'notifications');
+}
+
+// ---------- BOOT ----------
+seedIfEmpty();
+window.addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>
